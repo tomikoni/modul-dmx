@@ -52,8 +52,19 @@ Profesjonalny plugin do systemu Q-SYS Designer umożliwiający sterowanie oświe
 3.  Ustaw czas przejścia suwakiem **Fade Time**.
 4.  Naciśnij duży przycisk z numerem sceny, aby ją wywołać z zadanym czasem przejścia.
 
-## Debugowanie (Python Receiver)
+## Debugowanie
 
+### Opcja 1: PowerShell (Zalecane - nie wymaga instalacji)
+Jeśli nie masz zainstalowanego Pythona, użyj dołączonego skryptu PowerShell.
+
+1. Kliknij prawym przyciskiem myszy na plik `debug_artnet_receiver.ps1`.
+2. Wybierz "Uruchom za pomocą programu PowerShell".
+3. Alternatywnie w terminalu wpisz:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File debug_artnet_receiver.ps1
+   ```
+
+### Opcja 2: Python Receiver
 Dołączony skrypt `debug_artnet_receiver.py` pozwala sprawdzić, czy pakiety faktycznie wychodzą z Q-SYS i czy mają poprawne wartości.
 
 **Wymagania:** Python 3.x
@@ -63,7 +74,7 @@ Dołączony skrypt `debug_artnet_receiver.py` pozwala sprawdzić, czy pakiety fa
 python debug_artnet_receiver.py
 ```
 
-Skrypt nasłuchuje na porcie UDP 6454 i wyświetla nagłówki oraz wartości pierwszych 16 kanałów dla każdego odebranego pakietu Art-Net.
+Oba narzędzia nasłuchują na porcie UDP 6454 i wyświetlają nagłówki oraz wartości pierwszych 16 kanałów.
 
 ## Licencja
 

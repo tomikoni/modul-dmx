@@ -138,6 +138,11 @@ if Controls then
   Controls.IPAddress.String = Properties["Default IP"].Value
   Controls.Universe.Value = Properties["Default Universe"].Value
   
+  -- Set Default Master to 100% if it's 0 (Common issue)
+  if Controls.Master.Value == 0 then
+    Controls.Master.Value = 100
+  end
+  
   -- Logging
   function Log(msg)
     local timestamp = os.date("%H:%M:%S")
