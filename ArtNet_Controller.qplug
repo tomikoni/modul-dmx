@@ -1,0 +1,300 @@
+-- Plugin Information
+PluginInfo = {
+  Name = "Art-Net DMX Controller",
+  Version = "1.1.0.0",
+  Id = "3d1c4b7a-5e2f-4a8b-9c1d-2e3f4a5b6c7d", -- Unique ID
+  Description = "Professional Art-Net DMX Controller with Scenes, Fade Speed, 16 Faders, Master, and Blackout.",
+  ShowDebug = true,
+  Author = "Tomasz Gąsiorowski (agtom sp. z o.o.)"
+}
+
+-- Properties (Configuration)
+function GetProperties()
+  local props = {}
+  table.insert(props, { Name = "Default IP", Type = "string", Value = "127.0.0.1" })
+  table.insert(props, { Name = "Default Universe", Type = "integer", Min = 0, Max = 32767, Value = 0 })
+  table.insert(props, { Name = "Max Channels", Type = "integer", Min = 16, Max = 512, Value = 512 })
+  return props
+end
+
+function RectifyProperties(props)
+  return props
+end
+
+-- Controls (Inputs/Outputs)
+function GetControls(props)
+  local ctrls = {}
+  
+  -- Connection Controls
+  table.insert(ctrls, { Name = "IPAddress", ControlType = "Text", Count = 1, UserPin = true, PinStyle = "Input" })
+  table.insert(ctrls, { Name = "Universe", ControlType = "Knob", Count = 1, ControlUnit = "Integer", Min = 0, Max = 32767, UserPin = true, PinStyle = "Input" })
+  table.insert(ctrls, { Name = "Status", ControlType = "Indicator", Count = 1, UserPin = true, PinStyle = "Output", IndicatorType = "Status" })
+  
+  -- Main Controls
+  table.insert(ctrls, { Name = "Master", ControlType = "Knob", Count = 1, ControlUnit = "Percent", Min = 0, Max = 100, UserPin = true, PinStyle = "Both" })
+  table.insert(ctrls, { Name = "Blackout", ControlType = "Button", Count = 1, ButtonType = "Toggle", UserPin = true, PinStyle = "Both" })
+  
+  -- Channel Faders (1-16)
+  table.insert(ctrls, { Name = "Fader", ControlType = "Knob", Count = 16, ControlUnit = "Percent", Min = 0, Max = 100, UserPin = true, PinStyle = "Both" })
+  
+  -- Scene Controls
+  table.insert(ctrls, { Name = "SceneSave", ControlType = "Button", Count = 20, ButtonType = "Trigger", UserPin = true, PinStyle = "Both" })
+  table.insert(ctrls, { Name = "SceneRecall", ControlType = "Button", Count = 20, ButtonType = "Trigger", UserPin = true, PinStyle = "Both" })
+  table.insert(ctrls, { Name = "SceneFadeTime", ControlType = "Knob", Count = 1, ControlUnit = "Seconds", Min = 0, Max = 10, UserPin = true, PinStyle = "Both" })
+  -- Hidden Scene Storage (Using Text Controls to persist data if possible, or just runtime variables)
+  -- Q-SYS Plugins don't persist runtime variables across reboot unless stored in Controls or Properties.
+  -- We will use hidden Text controls to store scene data JSON stringified.
+  table.insert(ctrls, { Name = "SceneData", ControlType = "Text", Count = 20, UserPin = false, PinStyle = "None" })
+  
+  -- Debug Controls
+  table.insert(ctrls, { Name = "DebugLog", ControlType = "Text", Count = 1, UserPin = true, PinStyle = "Output" })
+  table.insert(ctrls, { Name = "DebugClear", ControlType = "Button", Count = 1, ButtonType = "Trigger", UserPin = true, PinStyle = "Both" })
+  
+  return ctrls
+end
+
+-- Control Layout (GUI)
+function GetControlLayout(props)
+  local layout = {}
+  local graphics = {}
+  
+  -- 1. Connection Header
+  table.insert(graphics, { Type = "GroupBox", Text = "Connection Settings", HTextAlign = "Left", Position = { 0, 0 }, Size = { 830, 70 }, Fill = { 220, 220, 220 }, StrokeWidth = 0 })
+  table.insert(graphics, { Type = "Label", Text = "IP Address", Position = { 20, 20 }, Size = { 120, 15 }, FontSize = 10 })
+  table.insert(graphics, { Type = "Label", Text = "Universe", Position = { 160, 20 }, Size = { 60, 15 }, FontSize = 10 })
+  table.insert(graphics, { Type = "Label", Text = "Status", Position = { 240, 20 }, Size = { 100, 15 }, FontSize = 10 })
+  
+  layout["IPAddress"] = { Position = { 20, 35 }, Size = { 120, 20 } }
+  layout["Universe"] = { Position = { 160, 35 }, Size = { 60, 20 } }
+  layout["Status"] = { Position = { 240, 35 }, Size = { 100, 20 } }
+  
+  layout["Blackout"] = { Legend = "BLACKOUT", Position = { 720, 20 }, Size = { 90, 40 }, Color = { 255, 0, 0 }, FontSize = 10, FontStyle = "Bold" }
+  
+  -- 2. Faders Area
+  table.insert(graphics, { Type = "GroupBox", Text = "DMX Channels 1-16", HTextAlign = "Left", Position = { 0, 80 }, Size = { 700, 250 }, Fill = { 240, 240, 240 }, StrokeWidth = 1 })
+  
+  for i = 1, 16 do
+    local x = 20 + (i - 1) * 42
+    local y = 100
+    layout["Fader " .. i] = { Style = "Fader", Position = { x, y }, Size = { 30, 180 } }
+    table.insert(graphics, { Type = "Label", Text = tostring(i), Position = { x, y + 185 }, Size = { 30, 15 }, HTextAlign = "Center" })
+  end
+  
+  -- 3. Master Area
+  table.insert(graphics, { Type = "GroupBox", Text = "Master", HTextAlign = "Left", Position = { 710, 80 }, Size = { 120, 250 }, Fill = { 230, 230, 240 }, StrokeWidth = 1 })
+  layout["Master"] = { Style = "Fader", Position = { 750, 100 }, Size = { 40, 180 } }
+  
+  -- 4. Scenes Area (New)
+  table.insert(graphics, { Type = "GroupBox", Text = "Scenes", HTextAlign = "Left", Position = { 0, 340 }, Size = { 830, 150 }, Fill = { 220, 230, 240 }, StrokeWidth = 1 })
+  
+  -- Fade Time Control
+  table.insert(graphics, { Type = "Label", Text = "Fade Time (s)", Position = { 20, 360 }, Size = { 80, 15 }, FontSize = 10 })
+  layout["SceneFadeTime"] = { Position = { 20, 380 }, Size = { 60, 40 }, Style = "Knob" }
+  
+  -- Scene Buttons Grid (2 Rows of 10)
+  local btnW, btnH = 30, 30
+  local startX_scenes = 120
+  local startY_scenes = 360
+  local gapX, gapY = 5, 20
+  
+  for i = 1, 20 do
+    local row = math.floor((i - 1) / 10)
+    local col = (i - 1) % 10
+    local x = startX_scenes + col * (btnW + gapX)
+    local y = startY_scenes + row * (btnH + gapY + 20) -- Extra space for labels
+    
+    -- Recall Button
+    layout["SceneRecall " .. i] = { Legend = tostring(i), Position = { x, y }, Size = { btnW, btnH }, Color = { 100, 200, 100 } }
+    
+    -- Save Button (Small below)
+    layout["SceneSave " .. i] = { Legend = "Save", Position = { x, y + btnH + 2 }, Size = { btnW, 15 }, FontSize = 8, Color = { 200, 100, 100 } }
+  end
+  
+  -- 5. Debug Area (Moved Down)
+  table.insert(graphics, { Type = "GroupBox", Text = "Debug Log", HTextAlign = "Left", Position = { 0, 500 }, Size = { 830, 120 }, Fill = { 200, 200, 200 }, StrokeWidth = 1 })
+  layout["DebugLog"] = { Position = { 10, 520 }, Size = { 810, 90 }, Style = "Text", HTextAlign = "Left", WordWrap = true }
+  layout["DebugClear"] = { Legend = "Clear Log", Position = { 730, 500 }, Size = { 80, 20 } }
+  
+  return layout, graphics
+end
+
+-- Runtime Code
+if Controls then
+  -- Constants
+  local ARTNET_PORT = 6454
+  local ARTNET_HEADER = "Art-Net\0"
+  
+  -- State Variables
+  local socket = UdpSocket.New()
+  local sequence = 0
+  local fadeTimer = Timer.New()
+  local fadeTarget = {}
+  local fadeStart = {}
+  local fadeStartTime = 0
+  local fadeDuration = 0
+  local isFading = false
+  
+  -- Initialize Properties
+  Controls.IPAddress.String = Properties["Default IP"].Value
+  Controls.Universe.Value = Properties["Default Universe"].Value
+  
+  -- Logging
+  function Log(msg)
+    local timestamp = os.date("%H:%M:%S")
+    local newLog = string.format("[%s] %s\n%s", timestamp, msg, Controls.DebugLog.String)
+    if #newLog > 2000 then newLog = string.sub(newLog, 1, 2000) end
+    Controls.DebugLog.String = newLog
+  end
+  Controls.DebugClear.EventHandler = function() Controls.DebugLog.String = "" end
+
+  -- Helper: Create Art-Net Packet
+  function CreateArtDmxPacket(universe, data)
+    local packet = ARTNET_HEADER .. string.char(0x00, 0x50) .. string.char(0x00, 0x0e)
+    sequence = sequence + 1
+    if sequence > 255 then sequence = 1 end
+    packet = packet .. string.char(sequence) .. string.char(0x00)
+    local subUni = universe % 256
+    local net = math.floor(universe / 256)
+    packet = packet .. string.char(subUni, net)
+    local length = #data
+    if length % 2 ~= 0 then length = length + 1; table.insert(data, 0) end
+    local lenHi = math.floor(length / 256)
+    local lenLo = length % 256
+    packet = packet .. string.char(lenHi, lenLo)
+    local dataStr = ""
+    local chunkSize = 100
+    for i = 1, length, chunkSize do
+      local endIdx = math.min(i + chunkSize - 1, length)
+      local chunk = {table.unpack(data, i, endIdx)}
+      dataStr = dataStr .. string.char(table.unpack(chunk))
+    end
+    packet = packet .. dataStr
+    return packet
+  end
+
+  -- Send Logic
+  function SendDmx()
+    local ip = Controls.IPAddress.String
+    if ip == "" then Controls.Status.Value = 2; return end
+    
+    local master = Controls.Master.Value / 100
+    local blackout = Controls.Blackout.Boolean
+    
+    local data = {}
+    local maxCh = Properties["Max Channels"].Value
+    
+    for i = 1, maxCh do
+      local val = 0
+      if i <= 16 then
+        val = Controls.Fader[i].Value * 2.55
+      end
+      if blackout then val = 0 else val = val * master end
+      data[i] = math.floor(val)
+    end
+    
+    socket:Send(ip, ARTNET_PORT, CreateArtDmxPacket(Controls.Universe.Value, data))
+    Controls.Status.Value = 0
+  end
+
+  -- SCENE MANAGEMENT
+  -- Save Scene
+  function SaveScene(index)
+    local sceneData = {}
+    for i = 1, 16 do
+      sceneData[i] = Controls.Fader[i].Value
+    end
+    -- Store as simple CSV string in hidden control for persistence
+    Controls.SceneData[index].String = table.concat(sceneData, ",")
+    Log("Saved Scene " .. index)
+  end
+
+  -- Fade Logic (Animation)
+  fadeTimer.EventHandler = function()
+    local now = Timer.Now()
+    local elapsed = now - fadeStartTime
+    local progress = elapsed / fadeDuration
+    
+    if progress >= 1.0 then
+      progress = 1.0
+      isFading = false
+      fadeTimer:Stop()
+    end
+    
+    -- Linear Interpolation
+    for i = 1, 16 do
+      local startVal = fadeStart[i] or 0
+      local targetVal = fadeTarget[i] or 0
+      local currentVal = startVal + (targetVal - startVal) * progress
+      Controls.Fader[i].Value = currentVal
+    end
+    
+    SendDmx() -- Update Output
+    
+    if not isFading then
+      Log("Fade Complete")
+    end
+  end
+
+  -- Recall Scene
+  function RecallScene(index)
+    local dataStr = Controls.SceneData[index].String
+    if dataStr == "" then Log("Scene " .. index .. " is empty"); return end
+    
+    -- Parse CSV
+    local targetValues = {}
+    local i = 1
+    for s in string.gmatch(dataStr, "([^,]+)") do
+      targetValues[i] = tonumber(s)
+      i = i + 1
+    end
+    
+    local time = Controls.SceneFadeTime.Value
+    if time <= 0.1 then
+      -- Instant Recall
+      for j = 1, 16 do
+        Controls.Fader[j].Value = targetValues[j] or 0
+      end
+      SendDmx()
+      Log("Recalled Scene " .. index .. " (Instant)")
+    else
+      -- Start Fade
+      fadeTarget = targetValues
+      fadeStart = {}
+      for j = 1, 16 do
+        fadeStart[j] = Controls.Fader[j].Value
+      end
+      fadeStartTime = Timer.Now()
+      fadeDuration = time
+      isFading = true
+      fadeTimer:Start(0.05) -- 20fps update
+      Log("Recalling Scene " .. index .. " (Fade " .. time .. "s)")
+    end
+  end
+
+  -- Setup Handlers
+  for i = 1, 16 do Controls.Fader[i].EventHandler = function() if not isFading then SendDmx() end end end
+  Controls.Master.EventHandler = SendDmx
+  Controls.Blackout.EventHandler = SendDmx
+  Controls.Universe.EventHandler = SendDmx
+  
+  -- Scene Button Handlers
+  for i = 1, 20 do
+    Controls.SceneSave[i].EventHandler = function() SaveScene(i) end
+    Controls.SceneRecall[i].EventHandler = function() RecallScene(i) end
+  end
+
+  -- Socket
+  socket.EventHandler = function(sock, evt)
+    if evt == UdpSocket.Events.Connected then Controls.Status.Value = 0
+    elseif evt == UdpSocket.Events.Error then Controls.Status.Value = 2; Log("Socket Error") end
+  end
+  socket:Open(nil, nil)
+  
+  -- Keep-Alive
+  local kaTimer = Timer.New()
+  kaTimer.EventHandler = function() if not isFading then SendDmx() end end
+  kaTimer:Start(3)
+  
+  SendDmx()
+  Log("System Ready. Scenes 1-20 Available.")
+end
